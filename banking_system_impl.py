@@ -19,7 +19,10 @@ class BankingSystemImpl(BankingSystem):
         self.balance_history = {}
 
     def _record_balance(self, timestamp: int, account_id: str, balance: int | None) -> None:
-        #TODO comments
+        """
+        Adds (timestamp, balance) to the account's history. 
+        When the balance is None it means that the account was merged away
+        """
 
         if account_id not in self.balance_history:
             self.balance_history[account_id] = []
@@ -135,8 +138,11 @@ class BankingSystemImpl(BankingSystem):
 
     def merge_accounts(self, timestamp: int, account_id_1: str, account_id_2: str) -> bool:
         self._process_cashbacks(timestamp) 
-        
-        #TODO comments for function
+        """
+        Moves account 2's balance, spending, payments into account 1
+        It then removes account 2 after
+        """
+
         if (account_id_1 == account_id_2  
             or account_id_1 not in self.accounts
             or account_id_2 not in self.accounts): 
@@ -145,12 +151,14 @@ class BankingSystemImpl(BankingSystem):
         self.accounts[account_id_1]["balance"] += self.accounts[account_id_2]["balance"] 
         self.accounts[account_id_1]["total_outgoing"] += self.accounts[account_id_2]["total_outgoing"]
 
+        # with payments now in account 1 the cashback and status checks go to it now
         for payment_id in self.payments: 
             if self.payments[payment_id]["account_id"] == account_id_2: 
                 self.payments[payment_id]["account_id"] = account_id_1
 
         del self.accounts[account_id_2]
 
+        # Marks account 2 as None so that it stops existing at the given time
         self._record_balance(timestamp, account_id_1, self.accounts[account_id_1]["balance"])
         self._record_balance(timestamp, account_id_2, None) 
 
@@ -159,7 +167,8 @@ class BankingSystemImpl(BankingSystem):
     def get_balance(self, timestamp: int, account_id: str, time_at: int) -> int | None:
         self._process_cashbacks(timestamp) 
 
-        #TODO comments for function
+        # Runs through the history in order and keeps the last balance
+        # at or before time_at and it will stay None if the account didnt' exist or merged away
         balance_at_time = None
         for entry_time, balance in self.balance_history.get(account_id, []): 
             if entry_time > time_at: 

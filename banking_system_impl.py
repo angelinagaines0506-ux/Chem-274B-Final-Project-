@@ -13,18 +13,24 @@ class BankingSystemImpl(BankingSystem):
         self.payments = {}
         self.pending_cashbacks = []
 
-    def _process_cashbacks(self, timestamp: int) -> None:
+        # Level 4 - track balance history 
+        self.history = {}
+
+    def _process_cashbacks(self, timestamp: int, return_self=True) -> None:
         """
         Refunds all of the pending cashback when due time is ready for the refund. 
         Methods that read or changes a balance or payment status needs to call
         this first so that cashback occurs before anything else at the given timestamp.
         """
+        
         # earliest due time at index 0, stops at the first one that's not due yet
         while self.pending_cashbacks and self.pending_cashbacks[0][0] <= timestamp:
-            _, payment_id = heapq.heappop(self.pending_cashbacks) 
+            due_time, payment_id = heapq.heappop(self.pending_cashbacks) 
             payment = self.payments[payment_id] 
             self.accounts[payment["account_id"]]["balance"] += payment["cashback"]
             payment["status"] = "CASHBACK_RECEIVED"
+
+            self.history[payment["account_id"]][due_time] =  self.accounts[payment["account_id"]]["balance"]
 
     def create_account(self, timestamp: int, account_id: str) -> bool:
         if account_id in self.accounts:
@@ -33,8 +39,11 @@ class BankingSystemImpl(BankingSystem):
         self.accounts[account_id] = {
             "account_opened" : timestamp, 
             "balance": 0,
-            "total_outgoing":0 
-        }
+            "total_outgoing":0,
+            }
+
+        #Leo
+        self.history[account_id] = {timestamp: 0}
 
         return True 
 
@@ -43,7 +52,11 @@ class BankingSystemImpl(BankingSystem):
 
         if account_id in self.accounts:
             self.accounts[account_id]["balance"] += amount 
-            return self.accounts[account_id]["balance"]
+
+            #Leo 
+            current_balance = self.accounts[account_id]["balance"]
+            self.history[account_id][timestamp] = current_balance
+            return current_balance
         
         return None
 
@@ -61,6 +74,8 @@ class BankingSystemImpl(BankingSystem):
               #Track total outgoing transactions for source account
               self.accounts[source_account_id]["total_outgoing"] += amount
 
+              self.history[source_account_id][timestamp] = self.accounts[source_account_id]["balance"]
+              self.history[target_account_id][timestamp] = self.accounts[target_account_id]["balance"]
               return self.accounts[source_account_id]["balance"]
         
         return None
@@ -85,6 +100,8 @@ class BankingSystemImpl(BankingSystem):
         self.accounts[account_id]["balance"] -= amount 
         self.accounts[account_id]["total_outgoing"] += amount
 
+        # Leo
+        self.history[account_id][timestamp] = self.accounts[account_id]["balance"]
         # payment ids are numbered across all accounts. payments are never deleted
         # so the count is then going to be the next number 
         payment_id = f"payment{len(self.payments) + 1}"
@@ -111,4 +128,53 @@ class BankingSystemImpl(BankingSystem):
 
         return self.payments[payment]["status"] 
 
-    
+    #****Level 4****
+    def merge_accounts(self, timestamp: int, account_id_1: str, account_id_2: str) -> bool:
+        self._process_cashbacks(timestamp)
+        # Returns false for invalid account candidate
+        if (account_id_1 == account_id_2 
+            or account_id_1 not in self.accounts
+            or account_id_2 not in self.accounts):
+            return False 
+
+       # Get processing payment id associated to account_id_2
+        pending_cashbacks = [payment_id for payment_id, info in self.payments.items() 
+                             if info["status"] == "IN_PROGRESS" and info["account_id"] == account_id_2]
+
+        # Switch payment account to account_id_1
+        for payment_id in pending_cashbacks:
+            self.payments[payment_id]['account_id'] = account_id_1
+
+        #T he balance of account_id_2 should be added to the balance for account_id_1.
+        self.accounts[account_id_1]['balance'] += self.accounts[account_id_2]['balance']
+
+        # top_spender operations should recognize merged accounts 
+        self.accounts[account_id_1]['total_outgoing'] += self.accounts[account_id_2]['total_outgoing']
+
+        # account_id_1 inherit account_id_2 balance history
+        self.history[account_id_1][timestamp] = self.accounts[account_id_1]['balance']
+
+        # Remove account_id_2
+        del self.accounts[account_id_2]
+
+        return True
+
+    def get_balance(self, timestamp: int, account_id: str, time_at: int) -> int | None:
+        self._process_cashbacks(timestamp)
+
+        # Check if account was opened at time_at 
+        if (account_id not in self.accounts
+            or self.accounts[account_id]["account_opened"] > time_at):
+            return None
+
+        # Find the timestamp closest to or equal to time_at
+        valid_time = [time for time in self.history[account_id] if time <= time_at]
+
+        if valid_time:
+            closest_valid_time = max(valid_time)
+            return self.history[account_id][closest_valid_time]
+
+        else:
+            return None
+
+        

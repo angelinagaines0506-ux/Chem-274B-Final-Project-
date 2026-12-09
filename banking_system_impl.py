@@ -42,7 +42,6 @@ class BankingSystemImpl(BankingSystem):
             "total_outgoing":0,
             }
 
-        #Leo
         self.history[account_id] = {timestamp: 0}
 
         return True 
@@ -154,6 +153,9 @@ class BankingSystemImpl(BankingSystem):
         # account_id_1 inherit account_id_2 balance history
         self.history[account_id_1][timestamp] = self.accounts[account_id_1]['balance']
 
+        # Indicate that timestamp when account_id_2 was merged in balance history
+        self.history[account_id_2][timestamp] = "Merged"
+
         # Remove account_id_2
         del self.accounts[account_id_2]
 
@@ -162,17 +164,19 @@ class BankingSystemImpl(BankingSystem):
     def get_balance(self, timestamp: int, account_id: str, time_at: int) -> int | None:
         self._process_cashbacks(timestamp)
 
-        # Check if account was opened at time_at 
-        if (account_id not in self.accounts
-            or self.accounts[account_id]["account_opened"] > time_at):
+        # Check if account was opened at time_at using self.history{}.
+        if (account_id not in self.history
+            or min(self.history[account_id].keys()) > time_at):
             return None
 
         # Find the timestamp closest to or equal to time_at
         valid_time = [time for time in self.history[account_id] if time <= time_at]
 
+        # If the closest valid timestamp indicates that it was merged with another account --> returns None
         if valid_time:
             closest_valid_time = max(valid_time)
-            return self.history[account_id][closest_valid_time]
+            balance = self.history[account_id][closest_valid_time]
+            return None if balance == "Merged" else balance
 
         else:
             return None
